@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Goa Trip Expense Dashboard</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+:root{--bg:#fff3df;--surf:#fffcf6;--ink:#0b3b4a;--mut:#5f747b;--line:#f0d9b5;--acc:#0a8f9c;--acc2:#ff6b4a;--ok:#1d8a4e;--bad:#c2402f;--soft:#dff1ef}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Trebuchet MS","Segoe UI",system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:16px 12px 40px}
+.hero{position:relative;overflow:hidden;border-radius:16px;margin:4px 0 14px;padding:25px 18px;background:linear-gradient(135deg,#ff7b54,#ffa94d 60%,#ffd98a);color:#fff}
+h1{font:700 29px/1.1 Georgia,serif;margin:0 0 8px}.hero p{margin:0;font-weight:600}.status{font-size:13px;margin-top:10px!important}
+.card{background:var(--surf);border:1px solid var(--line);border-top:4px solid var(--acc2);border-radius:12px;padding:14px;margin-bottom:14px}
+h2{font:700 19px/1.2 Georgia,serif;margin:0 0 12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;margin-bottom:14px}
+.kpi{background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:11px}.kpi small{display:block;color:var(--mut)}.kpi b{font:700 22px Georgia,serif}.kpi.main{background:linear-gradient(135deg,#d9441f,#ee7a2e);color:white}.kpi.main small{color:#ffe9d6}
+.toolbar,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+button{font:600 14px inherit;font-weight:700;border:0;border-radius:8px;padding:10px 14px;background:var(--acc);color:white;cursor:pointer}
+button.secondary{background:#e8f4f2;color:#07535b;border:1px solid #b9ded9}button.danger{background:#fff0ed;color:#a52d20;border:1px solid #f1c5bd}button:disabled{opacity:.45;cursor:not-allowed}
+#loginPanel{max-width:540px;margin:20px auto;text-align:center}#loginPanel p{color:var(--mut)}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:590px}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:13px;color:var(--mut)}td.n,th.n{text-align:right}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px;width:100%;min-width:0}
+td input.num{max-width:112px;text-align:right}.form{display:grid;grid-template-columns:150px 120px 1fr auto;gap:8px;margin-bottom:12px}
+.bar{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%;background:var(--acc)}.bar i.over{background:var(--acc2)}
+.due{color:var(--bad);font-weight:700}.ref{color:var(--ok);font-weight:700}.muted{color:var(--mut)}.hidden{display:none!important}
+@media(max-width:640px){.form{grid-template-columns:1fr 1fr}.form input:nth-child(3),.form button{grid-column:1/-1}h1{font-size:26px}}
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+<h1>🌴 Goa trip expenses</h1>
+<p>9 friends, sun, sand and one shared budget. Track collections, spending and balances. 🏖️</p>
+<p class="status" id="syncStatus">Connecting…</p>
+</header>
+
+<section class="card" id="loginPanel">
+<h2>🔐 Member sign-in</h2>
+<p>Sign in using one of the five approved Google accounts to view and update the shared trip dashboard.</p>
+<button id="loginBtn">Continue with Google</button>
+<p class="muted" id="loginMessage"></p>
+</section>
+
+<div id="app" class="hidden">
+<div class="toolbar">
+<button id="saveBtn" disabled>💾 Save changes</button>
+<button class="secondary" id="shareBtn">Share in WhatsApp</button>
+<button class="secondary" id="signOutBtn">Sign out</button>
+<span class="muted" id="who"></span>
+</div>
+<div class="kpis" id="kpis"></div>
+
+<section class="card">
+<h2>👥 Members and money received</h2>
+<div class="wrap"><table>
+<thead><tr><th>Name</th><th class="n">Paid (₹)</th><th class="n">Share (₹)</th><th class="n">Balance</th><th></th></tr></thead>
+<tbody id="members"></tbody></table></div>
+<div class="row"><button class="secondary" id="addM">➕ Add member</button></div>
+</section>
+
+<section class="card">
+<h2>🍹 Expenses</h2>
+<div class="form">
+<select id="cat"></select>
+<input id="amt" type="number" min="0" inputmode="decimal" placeholder="Amount (₹)">
+<input id="note" type="text" placeholder="Expense note">
+<button id="addE">➕ Add expense</button>
+</div>
+<div class="wrap"><table>
+<thead><tr><th>Category</th><th>Note</th><th class="n">Amount (₹)</th><th></th></tr></thead>
+<tbody id="exps"></tbody></table></div>
+<p class="muted">To edit an expense, change its category, note or amount in the table, then tap Save changes.</p>
+</section>
+
+<section class="card">
+<h2>🧭 Estimate vs. actual by category</h2>
+<div class="wrap"><table>
+<thead><tr><th>Category</th><th class="n">Estimate (₹)</th><th class="n">Spent (₹)</th><th>Progress</th></tr></thead>
+<tbody id="cats"></tbody></table></div>
+</section>
+<div class="row"><button class="danger" id="reset">↺ Reset to starting data</button></div>
+</div>
+</main>
+<script>
+const CATS=["Train","Hotel","Bike / Car rental","Petrol","Food","Other"];
+const ICON={"Train":"🚆","Hotel":"🏨","Bike / Car rental":"🛵","Petrol":"⛽","Food":"🍤","Other":"🎉"};
+const ALLOWED=["adityashetty143@gmail.com","udayan.chakrath@gmail.com","salunkhe.sagar89@gmail.com","kishan.shetty14@gmail.com","mayuriyerunkar4@gmail.com"];
+const firebaseConfig={
+ apiKey:"AIzaSyC08ZWZ4I5X_oAwJxKEq9jRBpvi02_3EYA",
+ authDomain:"goa-trip-expenses.firebaseapp.com",
+ databaseURL:"https://goa-trip-expenses-default-rtdb.firebaseio.com",
+ projectId:"goa-trip-expenses",
+ storageBucket:"goa-trip-expenses.firebasestorage.app",
+ messagingSenderId:"1098929998045",
+ appId:"1:1098929998045:web:0362f0d827382172cf7334",
+ measurementId:"G-QVDYFP2HGB"
+};
+const KEY="goaTripV1";
+const fresh=()=>({
+ members:[["Aditya Shetty",3000],["Sagar Salunke",3000],["Sagar Badekar",2000],["Kishan",2400],["Praveen",3000],["Vikrant",0],["Udayan",3000],["Sushil",3000],["Siddesh",3000]].map(x=>({n:x[0],a:x[1]})),
+ exp:[{c:"Train",a:17730,t:"Up and down train tickets (₹1,970 per person)"}],
+ est:{"Train":17730,"Hotel":0,"Bike / Car rental":0,"Petrol":0,"Food":0,"Other":0}
+});
+let S=fresh(),db=null,dirty=false,ready=false,remoteBusy=false;
+const $=id=>document.getElementById(id);
+const inr=n=>"₹"+Math.round(Number(n)||0).toLocaleString("en-IN");
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function status(msg,ok=false){$("syncStatus").textContent=msg;$("syncStatus").style.color=ok?"#e3ffec":"#fff2dc";}
+function setDirty(){dirty=true;$("saveBtn").disabled=false;$("saveBtn").textContent="💾 Save changes *";try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+function clean(){dirty=false;$("saveBtn").disabled=true;$("saveBtn").textContent="💾 Saved ✓";}
+function render(){
+ const N=S.members.length||1,got=S.members.reduce((t,m)=>t+(+m.a||0),0),spent=S.exp.reduce((t,e)=>t+(+e.a||0),0),share=spent/N,PP=10000;
+ $("kpis").innerHTML=
+ `<div class="kpi"><small>🧾 Estimated trip cost (${S.members.length} × ₹10,000)</small><b>${inr(PP*S.members.length)}</b></div>
+ <div class="kpi"><small>🎯 Estimated cost per person</small><b>${inr(PP)}</b></div>
+ <div class="kpi"><small>💰 Collected so far</small><b>${inr(got)}</b></div>
+ <div class="kpi"><small>💸 Spent so far</small><b>${inr(spent)}</b></div>
+ <div class="kpi main"><small>🏝️ Cash left in the pool</small><b>${inr(got-spent)}</b></div>
+ <div class="kpi"><small>👥 Cost per person so far</small><b>${inr(share)}</b></div>`;
+ $("members").innerHTML=S.members.map((m,i)=>{
+  const d=share-(+m.a||0),cls=d>.5?"due":d<-.5?"ref":"muted",txt=d>.5?"⏳ Owes "+inr(d):d<-.5?"💚 Gets back "+inr(-d):"✅ Settled";
+  return `<tr><td><input value="${esc(m.n)}" data-m="${i}" data-f="n" aria-label="Member name"></td><td class="n"><input class="num" type="number" min="0" value="${+m.a||0}" data-m="${i}" data-f="a" aria-label="Amount paid"></td><td class="n">${inr(share)}</td><td class="n ${cls}">${txt}</td><td><button class="danger" data-dm="${i}">✕</button></td></tr>`;
+ }).join("")+`<tr><td><b>Total</b></td><td class="n"><b>${inr(got)}</b></td><td class="n"><b>${inr(spent)}</b></td><td></td><td></td></tr>`;
+ $("exps").innerHTML=S.exp.length?S.exp.map((e,i)=>`<tr><td><select data-x="${i}" data-f="c">${CATS.map(c=>`<option ${c===e.c?"selected":""} value="${c}">${ICON[c]} ${c}</option>`).join("")}</select></td><td><input value="${esc(e.t||"")}" data-x="${i}" data-f="t"></td><td class="n"><input class="num" type="number" min="0" value="${+e.a||0}" data-x="${i}" data-f="a"></td><td><button class="danger" data-de="${i}">✕</button></td></tr>`).join(""):`<tr><td colspan="4" class="muted">No expenses yet.</td></tr>`;
+ $("cats").innerHTML=CATS.map(c=>{const sp=S.exp.filter(e=>e.c===c).reduce((t,e)=>t+(+e.a||0),0),es=+S.est[c]||0,p=es?Math.min(100,sp/es*100):(sp?100:0);return `<tr><td>${ICON[c]} ${c}</td><td class="n"><input class="num" type="number" min="0" value="${es}" data-e="${c}"></td><td class="n">${inr(sp)}</td><td><div class="bar"><i class="${sp>es?"over":""}" style="width:${p}%"></i></div></td></tr>`;}).join("");
+}
+function showApp(user){$("loginPanel").classList.add("hidden");$("app").classList.remove("hidden");$("who").textContent=user.email||"";}
+function showLogin(msg=""){$("loginPanel").classList.remove("hidden");$("app").classList.add("hidden");$("loginMessage").textContent=msg;}
+function enableCloud(user){
+ db=firebase.database();const ref=db.ref(KEY);
+ status("Loading shared trip data…",true);
+ ref.on("value",snap=>{
+  const cloud=snap.val();
+  if(dirty){status("Shared update received. Save your draft only if you want to overwrite it.",false);return;}
+  if(cloud&&cloud.members&&Array.isArray(cloud.members)){S=cloud;render();clean();}
+  else if(!cloud){S=fresh();ref.set(S).then(()=>{render();clean();}).catch(e=>status("Database error: "+e.message));}
+  else {S=fresh();render();}
+  ready=true;status("Live sync active ✓",true);
+ },err=>status("Database access error: "+err.message));
+}
+async function login(){
+ try{
+  const provider=new firebase.auth.GoogleAuthProvider();
+  await firebase.auth().signInWithPopup(provider);
+ }catch(e){
+  if(e.code==="auth/popup-blocked"||e.code==="auth/popup-closed-by-user"){
+   try{await firebase.auth().signInWithRedirect(new firebase.auth.GoogleAuthProvider());return;}catch(er){$("loginMessage").textContent=er.message;return;}
+  }
+  $("loginMessage").textContent=e.message;
+ }
+}
+firebase.initializeApp(firebaseConfig);
+firebase.auth().getRedirectResult().catch(e=>{$("loginMessage").textContent=e.message;});
+firebase.auth().onAuthStateChanged(user=>{
+ if(!user){ready=false;db=null;showLogin();status("Please sign in with an approved Google account.");return;}
+ const email=(user.email||"").toLowerCase();
+ if(!ALLOWED.includes(email)||!user.emailVerified){
+  firebase.auth().signOut();showLogin("This Google account is not on the approved list, or its email is not verified.");status("Access denied.");return;
+ }
+ showApp(user);enableCloud(user);
+});
+$("loginBtn").onclick=login;
+$("signOutBtn").onclick=()=>firebase.auth().signOut();
+$("saveBtn").onclick=async()=>{
+ if(!db||!ready||!dirty)return;
+ $("saveBtn").disabled=true;status("Saving changes…",true);
+ try{await db.ref(KEY).set(S);clean();status("Saved. All members will see the latest changes ✓",true);}
+ catch(e){$("saveBtn").disabled=false;status("Save failed: "+e.message,false);}
+};
+$("cat").innerHTML=CATS.map(c=>`<option value="${c}">${ICON[c]} ${c}</option>`).join("");
+$("addE").onclick=()=>{const a=+$("amt").value;if(!(a>0)){$("amt").focus();return;}S.exp.push({c:$("cat").value,a,t:$("note").value.trim()});$("amt").value="";$("note").value="";setDirty();render();};
+$("addM").onclick=()=>{S.members.push({n:"New member",a:0});setDirty();render();};
+document.addEventListener("change",ev=>{
+ const t=ev.target;
+ if(t.dataset.m!==undefined){const m=S.members[+t.dataset.m];if(t.dataset.f==="n")m.n=t.value;else m.a=Math.max(0,+t.value||0);}
+ else if(t.dataset.e!==undefined){S.est[t.dataset.e]=Math.max(0,+t.value||0);}
+ else if(t.dataset.x!==undefined){const e=S.exp[+t.dataset.x];if(t.dataset.f==="a")e.a=Math.max(0,+t.value||0);else e[t.dataset.f]=t.value;}
+ else return;
+ setDirty();render();
+});
+document.addEventListener("click",ev=>{
+ const t=ev.target;
+ if(t.dataset.dm!==undefined){S.members.splice(+t.dataset.dm,1);setDirty();render();}
+ if(t.dataset.de!==undefined){S.exp.splice(+t.dataset.de,1);setDirty();render();}
+});
+$("reset").onclick=()=>{if(confirm("Replace the shared dashboard with the original starting data? Save the change after reset.")){S=fresh();setDirty();render();}};
+$("shareBtn").onclick=()=>{
+ const url=location.href;
+ if(!url.startsWith("http")){alert("Publish this dashboard online first. Then use this button to share its website link.");return;}
+ const msg="Goa Trip Expense Dashboard: "+url;
+ location.href="https://wa.me/?text="+encodeURIComponent(msg);
+};
+</script>
+</body>
+</html>
